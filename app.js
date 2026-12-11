@@ -18,7 +18,19 @@
   };
 
   const $ = (id) => document.getElementById(id);
-  const estado = { libros: { activos: null, vestuario: null, municion: null }, libro: 'activos', datos: null, tipo: '', vista: 'buscar' };
+  const estado = { libros: { activos: null, vestuario: null, municion: null }, libro: 'activos', datos: null, cat: '', catMun: '', vista: 'buscar' };
+  // Categoría de un artículo (armamento, óptica…) y botones para filtrar por ella
+  const catDe = (a) => Categorias.de(a, estado.datos.clase);
+  const infoCat = (id) => Categorias.datos(estado.datos.clase, id);
+  const etiquetaCat = (a) => { const c = infoCat(catDe(a)); return `<span class="cat-txt">${Categorias.icono(c.icono)}${esc(c.nombre)}</span>`; };
+  function botonesCats(articulos, actual, todos) {
+    const cuenta = {};
+    articulos.forEach((a) => { const id = catDe(a); cuenta[id] = (cuenta[id] || 0) + 1; });
+    const cats = Categorias.lista(estado.datos.clase).filter((c) => cuenta[c.id]);
+    if (cats.length < 2) return '';
+    return `<button class="cat ${actual ? '' : 'activo'}" data-cat="">${Categorias.icono('layout-grid')}<span>${todos}</span><b>${articulos.length}</b></button>` +
+      cats.map((c) => `<button class="cat ${actual === c.id ? 'activo' : ''}" data-cat="${c.id}" title="${esc(c.nombre)}">${Categorias.icono(c.icono)}<span>${esc(c.corto)}</span><b>${cuenta[c.id]}</b></button>`).join('');
+  }
 
   const normal = (t) => String(t || '').toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -133,7 +145,8 @@
 
   function mostrarDatos(datos) {
     estado.datos = datos;
-    estado.tipo = '';
+    estado.cat = '';
+    estado.catMun = '';
     $('bienvenida').hidden = true;
     $('pestanas').hidden = false;
     $('imprimir').hidden = false;
@@ -154,7 +167,6 @@
       irA(estado.vista === 'alertas' ? 'alertas' : 'municion');
       return;
     }
-    $('tipos').hidden = new Set(datos.activos.map((a) => a.tipo)).size < 2;
     $('busqueda').placeholder = 'Escriba lo que busca: ' +
       (datos.clase === 'vestuario' ? 'casco, mochila, carpa, botas…' : 'fusil, galil, radio, casco, camioneta…');
 
@@ -172,7 +184,7 @@
     if (pestana(estado.vista).hidden) estado.vista = 'buscar';
 
     pintarResumen();
-    pintarTipos();
+    pintarCats();
     pintarLista();
     pintarUnidades();
     pintarTabla($('tablaMovimientos'), datos.movimientos, ['CANTIDAD']);
@@ -237,13 +249,15 @@
       if (filtro === 'no_alcanza' && !c.noAlcanza) return false;
       if (filtro === 'disponible' && !m.disponible) return false;
       if (filtro === 'nota' && !m.nota) return false;
-      const texto = normal(m.nombre + ' ' + m.nota);
+      if (estado.catMun && catDe(m) !== estado.catMun) return false;
+      const texto = normal(m.nombre + ' ' + m.nota + ' ' + infoCat(catDe(m)).nombre);
       return palabras.every((p) => texto.includes(p));
     });
     const orden = $('ordenMun').value;
     if (orden === 'falta') lista.sort((x, y) => y.c.falta - x.c.falta);
     if (orden === 'porcentaje') lista.sort((x, y) => (x.c.pct ?? 9) - (y.c.pct ?? 9));
     if (orden === 'disponible') lista.sort((x, y) => y.m.disponible - x.m.disponible);
+    $('catsMun').innerHTML = botonesCats(d.municiones, estado.catMun, 'Todas');
     $('contadorMun').textContent = lista.length ? `${lista.length} tipo${lista.length === 1 ? '' : 's'} de munición` : 'No hay munición con esos filtros.';
     $('listaMun').innerHTML = lista.map(({ m, c }) => {
       const actividades = Object.entries(m.actividades)
@@ -260,7 +274,7 @@
         c.descuadre ? `⚠️ Las actividades suman ${miles(m.sumaActividades)} pero el total consumido dice ${miles(m.consumido)}` : ''
       ].filter(Boolean).map((t) => `<div class="alerta-txt">${t}</div>`).join('');
       return `<div class="item ${m.asignado ? (c.atrasada ? 'atrasada' : 'al-dia') : ''}">
-        <div><div class="tipo">Munición</div><div class="nombre">${resaltar(m.nombre, palabras)}</div></div>
+        <div><div class="tipo">${etiquetaCat(m)}</div><div class="nombre">${resaltar(m.nombre, palabras)}</div></div>
         <div class="total"><b>${miles(m.disponible)}</b><small>disponible</small></div>
         ${actividades ? `<div class="reparto">${actividades}</div>` : ''}
         ${barra}
@@ -321,10 +335,10 @@
     const palabras = normal($('busqueda').value).split(/\s+/).filter(Boolean);
     let lista = estado.datos.activos.filter((a) => {
       if (unidad && !a.reparto[unidad]) return false;
-      if (estado.tipo && a.tipo !== estado.tipo) return false;
+      if (estado.cat && catDe(a) !== estado.cat) return false;
       if (revista && a.revista !== revista) return false;
       if (conNota && !a.nota) return false;
-      const texto = normal(a.nombre + ' ' + a.tipo + ' ' + a.cimage + ' ' + (a.nota || ''));
+      const texto = normal(a.nombre + ' ' + a.tipo + ' ' + infoCat(catDe(a)).nombre + ' ' + a.cimage + ' ' + (a.nota || ''));
       return palabras.every((p) => texto.includes(p));
     });
     const orden = $('orden').value;
@@ -350,25 +364,22 @@
       ].map(cifra).join('');
       return;
     }
-    const tipos = new Set(d.activos.map((a) => a.tipo)).size;
-    const armas = d.activos.filter((a) => normal(a.tipo) === 'MATERIAL DE GUERRA').reduce((s, a) => s + a.total, 0);
-    const vehiculos = d.activos.filter((a) => normal(a.tipo) === 'VEHICULO').reduce((s, a) => s + a.total, 0);
+    const enCat = (id) => d.activos.filter((a) => catDe(a) === id).reduce((s, a) => s + a.total, 0);
+    const armas = enCat('armamento');
+    const vehiculos = enCat('vehiculos');
+    const telecom = enCat('telecom');
     $('resumen').innerHTML = [
       [d.activos.length, 'clases de material distintas'],
       [miles(total), 'unidades en total'],
-      [miles(armas), 'de material de guerra'],
+      [miles(armas), 'de armamento'],
+      [miles(telecom), 'de telecomunicaciones'],
       [miles(vehiculos), 'vehículos y remolques'],
-      [d.unidades.length, 'unidades / almacenes'],
-      [tipos, 'tipos de activo']
+      [d.unidades.length, 'unidades / almacenes']
     ].map(cifra).join('');
   }
 
-  function pintarTipos() {
-    const cuenta = {};
-    estado.datos.activos.forEach((a) => { cuenta[a.tipo] = (cuenta[a.tipo] || 0) + 1; });
-    const tipos = Object.keys(cuenta).sort((a, b) => (a === LeerExcel.TIPO_SIN) - (b === LeerExcel.TIPO_SIN) || a.localeCompare(b, 'es'));
-    $('tipos').innerHTML = `<button class="chip ${estado.tipo ? '' : 'activo'}" data-tipo="">Todo <small>${estado.datos.activos.length}</small></button>` +
-      tipos.map((t) => `<button class="chip ${estado.tipo === t ? 'activo' : ''}" data-tipo="${esc(t)}">${esc(t)} <small>${cuenta[t]}</small></button>`).join('');
+  function pintarCats() {
+    $('cats').innerHTML = botonesCats(estado.datos.activos, estado.cat, estado.datos.clase === 'vestuario' ? 'Todos' : 'Todas');
   }
 
   function resaltar(texto, palabras) {
@@ -406,7 +417,7 @@
       const rev = a.revista ? `${REVISTA[a.revista].punto} ${REVISTA[a.revista].texto} · ` : '';
       const aviso = a.diferencia ? `<div class="alerta-txt">⚠ El cargo dice ${miles(a.cargo)} y lo distribuido suma ${miles(a.total)}</div>` : '';
       return `<button class="item ${a.revista || ''}" data-fila="${a.fila}">
-        <div><div class="tipo">${rev}${esc(a.tipo)}</div><div class="nombre">${resaltar(a.nombre, palabras)}</div></div>
+        <div><div class="tipo">${rev}${etiquetaCat(a)}</div><div class="nombre">${resaltar(a.nombre, palabras)}</div></div>
         <div class="total"><b>${miles(cantidad(a, unidad))}</b><small>${unidad ? 'en ' + esc(unidad) : 'en total'}</small></div>
         <div class="reparto">${reparto || '<span class="nota">Sin distribución</span>'}</div>
         ${aviso}
@@ -429,7 +440,7 @@
     const claves = normal(a.nombre).split(/[^A-Z0-9]+/).filter((p) => p.length >= 4 && !/^(FUSIL|CAL|MOD|PARA|CON)$/.test(p));
     const relacionados = iNom < 0 ? [] : mov.filas.filter((f) => claves.some((c) => normal(f[iNom]).includes(c)));
     $('fichaContenido').innerHTML = `
-      <div class="tipo">${esc(a.tipo)}</div>
+      <div class="tipo">${etiquetaCat(a)}</div>
       <h2>${esc(a.nombre)}</h2>
       <dl class="datos-ficha">
         <dt>Total distribuido</dt><dd><b>${miles(a.total)}</b></dd>
@@ -450,12 +461,11 @@
     const d = estado.datos;
     $('tarjetasUnidades').innerHTML = d.unidades.map((u) => {
       const suyos = d.activos.filter((a) => a.reparto[u]);
-      // Por tipo de activo; si el Excel tiene un solo tipo (vestuario), los artículos principales
-      const porTipo = {};
-      const unSoloTipo = new Set(d.activos.map((a) => a.tipo)).size < 2;
-      suyos.forEach((a) => { const k = unSoloTipo ? a.nombre : a.tipo; porTipo[k] = (porTipo[k] || 0) + a.reparto[u]; });
-      const lineas = Object.entries(porTipo).sort((x, y) => y[1] - x[1]).slice(0, unSoloTipo ? 6 : undefined)
-        .map(([t, n]) => `<div class="linea-tipo"><span>${esc(t)}</span><b>${miles(n)}</b></div>`).join('');
+      // Cuánto tiene de cada categoría (al tocar una línea se ven esos artículos)
+      const porCat = {};
+      suyos.forEach((a) => { const k = catDe(a); porCat[k] = (porCat[k] || 0) + a.reparto[u]; });
+      const lineas = Categorias.lista(d.clase).filter((c) => porCat[c.id])
+        .map((c) => `<div class="linea-tipo" data-cat="${c.id}"><span>${Categorias.icono(c.icono)}${esc(c.nombre)}</span><b>${miles(porCat[c.id])}</b></div>`).join('');
       const total = suyos.reduce((s, a) => s + a.reparto[u], 0);
       const grupo = (d.grupos || {})[u];
       return `<button class="unidad ${suyos.length ? '' : 'vacia'}" data-unidad="${esc(u)}">
@@ -509,11 +519,6 @@
         ${tablaHTML({ titulos: ['N°', 'Nomenclatura', 'Estado', 'Cantidad'],
           filas: noRev.map((a) => [a.n, a.nombre, REVISTA[a.revista].texto, miles(a.total)]) }, ['CANTIDAD'])}</div>`);
     }
-    const sinTipo = d.activos.filter((a) => a.tipo === LeerExcel.TIPO_SIN).length;
-    if (sinTipo) {
-      bloques.push(`<div class="bloque-alerta"><h3>❔ Material sin «tipo de activo» (${sinTipo})</h3>
-        <p>En el Excel la columna TIPO DE ACTIVO dice «?». Aparecen en el filtro «${LeerExcel.TIPO_SIN}». Si se completa esa columna, la búsqueda por tipo queda más ordenada.</p></div>`);
-    }
     const vieja = antiguedad(d).vieja ? 1 : 0;
     $('listaAlertas').innerHTML = cuadroFechas() + (bloques.join('') || '<p>Sin otras alertas. 👍</p>');
     $('nAlertas').textContent = vieja + conNota.length + conDiferencia.length + sinReparto.length || '';
@@ -524,12 +529,18 @@
   $('imprimir').addEventListener('click', () => window.print());
   ['busqueda', 'filtroUnidad', 'filtroRevista', 'filtroNota', 'orden'].forEach((id) => $(id).addEventListener('input', pintarLista));
   ['busquedaMun', 'filtroMun', 'ordenMun'].forEach((id) => $(id).addEventListener('input', pintarListaMunicion));
-  $('tipos').addEventListener('click', (e) => {
-    const b = e.target.closest('.chip');
+  $('cats').addEventListener('click', (e) => {
+    const b = e.target.closest('.cat');
     if (!b) return;
-    estado.tipo = b.dataset.tipo;
-    pintarTipos();
+    estado.cat = b.dataset.cat;
+    pintarCats();
     pintarLista();
+  });
+  $('catsMun').addEventListener('click', (e) => {
+    const b = e.target.closest('.cat');
+    if (!b) return;
+    estado.catMun = b.dataset.cat;
+    pintarListaMunicion();
   });
   $('lista').addEventListener('click', (e) => {
     const b = e.target.closest('.item');
@@ -540,8 +551,9 @@
     if (!b) return;
     $('filtroUnidad').value = b.dataset.unidad;
     $('busqueda').value = '';
-    estado.tipo = '';
-    pintarTipos();
+    const linea = e.target.closest('.linea-tipo');
+    estado.cat = linea ? linea.dataset.cat : '';
+    pintarCats();
     pintarLista();
     irA('buscar');
   });

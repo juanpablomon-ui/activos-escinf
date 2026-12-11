@@ -172,6 +172,28 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .chip.activo { background: var(--verde); border-color: var(--verde); color: #fff; }
 .chip small { opacity: .75; }
 
+/* Botones de categoría (armamento, óptica…) con dibujo de línea */
+.cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 6px; margin: 12px 0 4px; }
+.cats:empty { display: none; }
+.cat {
+  border: 1px solid var(--linea); background: var(--papel); color: var(--texto);
+  border-radius: 10px; padding: 8px 4px 6px; cursor: pointer; font-family: inherit;
+  display: flex; flex-direction: column; align-items: center; gap: 1px; line-height: 1.15;
+}
+.cat .ico { width: 26px; height: 26px; color: var(--verde); margin-bottom: 2px; }
+.cat span { font-size: 13px; }
+.cat b { font-size: 13px; color: var(--suave); font-weight: 600; }
+.cat:hover { border-color: var(--verde); }
+.cat.activo { background: var(--verde); border-color: var(--verde); color: #fff; }
+.cat.activo .ico, .cat.activo b { color: #fff; }
+@media (prefers-color-scheme: dark) { .cat.activo, .cat.activo .ico, .cat.activo b { color: #16200f; } }
+.ico { width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; }
+.cat-txt { display: inline-flex; align-items: center; gap: 4px; }
+.cat-txt .ico { color: var(--verde); }
+.unidad .linea-tipo span { display: inline-flex; align-items: center; gap: 6px; }
+.unidad .linea-tipo .ico { color: var(--verde); }
+.unidad .linea-tipo:hover { background: var(--verde-claro); }
+
 .contador { color: var(--suave); font-size: 14px; }
 
 .lista { display: flex; flex-direction: column; gap: 8px; }
@@ -278,10 +300,12 @@ dialog form { text-align: right; margin-top: 12px; }
   .cifra b { font-size: 20px; }
   .cifra span { font-size: 12px; }
   .filtros select { flex: 1 1 45%; }
+  .cats { grid-template-columns: repeat(3, 1fr); }
+  .cat span { font-size: 12px; }
 }
 
 @media print {
-  .barra .acciones, .libros, .pestanas, .filtros, .chips, dialog { display: none !important; }
+  .barra .acciones, .libros, .pestanas, .filtros, .chips, .cats, dialog { display: none !important; }
   body { background: #fff; color: #000; }
   .item { break-inside: avoid; border: 1px solid #999; }
 }

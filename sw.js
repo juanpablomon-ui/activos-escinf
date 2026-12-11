@@ -1,6 +1,6 @@
 /* Guarda la app en el equipo para que funcione sin internet. Subir VERSION en cada cambio. */
-const VERSION = 'activos-1.4.0';
-const ARCHIVOS = ['./', 'index.html', 'estilos.css', 'leer_excel.js', 'app.js', 'lib/xlsx.full.min.js', 'manifest.webmanifest',
+const VERSION = 'activos-1.5.0';
+const ARCHIVOS = ['./', 'index.html', 'estilos.css', 'leer_excel.js', 'categorias.js', 'app.js', 'lib/xlsx.full.min.js', 'manifest.webmanifest',
   'iconos/icono.svg', 'iconos/icono-180.png', 'iconos/icono-192.png', 'iconos/icono-512.png'];
 self.addEventListener('install', e=>{ e.waitUntil(caches.open(VERSION).then(c=>c.addAll(ARCHIVOS))); self.skipWaiting(); });
 self.addEventListener('activate', e=>{ e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==VERSION).map(k=>caches.delete(k))))); self.clients.claim(); });
