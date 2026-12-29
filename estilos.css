@@ -263,8 +263,8 @@ mark { background: #ffe58a; color: inherit; border-radius: 2px; }
 
 .ayuda { color: var(--suave); }
 
-/* Munición: barra de consumo con la marca de lo que debería llevarse a la fecha de corte */
-.item.atrasada { border-left-color: var(--rojo); }
+/* Munición: barra de lo consumido; naranjo si falta por consumir */
+.item.pendiente { border-left-color: var(--naranja); }
 .item.al-dia { border-left-color: var(--verde-rev); }
 .columnas { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; margin: 4px 0; font-size: 13px; }
 .columnas dt, .columnas dd { margin: 0; padding: 4px 0; border-top: 1px dotted var(--linea); }
@@ -274,8 +274,6 @@ mark { background: #ffe58a; color: inherit; border-radius: 2px; }
 .consumo { grid-column: 1 / -1; }
 .consumo .fondo-barra { position: relative; background: var(--verde-claro); border-radius: 4px; height: 14px; overflow: visible; }
 .consumo .relleno { background: var(--verde); height: 100%; border-radius: 4px; max-width: 100%; }
-.item.atrasada .consumo .relleno { background: var(--rojo); }
-.consumo .meta { position: absolute; top: -4px; bottom: -4px; width: 3px; background: var(--texto); border-radius: 2px; }
 .consumo .linea { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin-top: 4px; color: var(--suave); }
 .consumo .linea b { color: var(--texto); }
 
