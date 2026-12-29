@@ -350,6 +350,7 @@
       return `<div class="item ${m.asignado ? (c.atrasada ? 'atrasada' : 'al-dia') : ''}">
         <div><div class="tipo">${etiquetaCat(m)}</div><div class="nombre">${resaltar(m.nombre, palabras)}</div></div>
         <div class="total"><b>${miles(m.disponible)}</b><small>disponible</small></div>
+        ${m.conAutorizacion != null ? `<div class="reparto"><span class="etiqueta">Con autorización: <b>${miles(m.conAutorizacion)}</b></span><span class="etiqueta">Sin autorización: <b>${miles(m.sinAutorizacion)}</b></span></div>` : ''}
         ${actividades ? `<div class="reparto">${actividades}</div>` : ''}
         ${barra}
         ${avisos}
@@ -658,6 +659,11 @@
   for (const clase of Object.keys(CLAVES)) {
     const previos = recuperar(clase);
     if (previos && (previos.activos || previos.municiones)) estado.libros[clase] = previos;
+    // Un cuadro de munición leído por error como vestuario (versiones hasta la 1.5) quedaba todo en cero: se descarta
+    if (clase === 'vestuario' && previos && previos.activos && previos.activos.length && previos.activos.every((a) => !a.total && !a.cargo)) {
+      estado.libros.vestuario = null;
+      try { localStorage.removeItem(CLAVES.vestuario); } catch (e) { /* no importa */ }
+    }
     const antes = recuperarAnterior(clase);
     if (antes && (antes.activos || antes.municiones)) estado.anteriores[clase] = antes;
   }

@@ -82,6 +82,8 @@
       else if (n === 'CARGO' || n === 'GARGO') { col.cargo = c; if (!hayDiferencia) enUnidades = true; }
       else if (n.startsWith('DIFERENCIA')) { col.diferencia = c; enUnidades = true; }
     }
+    // Sin unidades ni cargo no es un cuadro conocido: mejor avisar que mostrar todo en cero y borrar lo cargado
+    if (!unidades.length && col.cargo == null) return null;
     const clase = col.cimage != null || col.tipo != null ? 'activos' : 'vestuario';
 
     // Grupo de cada unidad (fila sobre los títulos, p. ej. «SECRET» sobre CBOA…CASA, «BTN» sobre COMP FUS)
@@ -147,30 +149,41 @@
   // ---------- Cuadro de situación de munición (asignada por obligación de consumo) ----------
   // Títulos: «Municiones por calibre y efecto | Asignación de consumo 2026 | Actividades de consumo (FOCO, FECOME, PEC,
   // HBC, Otros en la fila de abajo) | Total consumido | % Consumo | MUNICIÓN DISPONIBLE | Observaciones»
-  function leerMunicion(XLSX, hoja) {
+  // Formato de DIC2026: «Nomenclatura | Autorización consumo 2026 | Consumido a la fecha | Disponible con autorización |
+  // Munición sin autorización | Stock SIGLE», con la fecha al pie («SAN BERNARDO, 29DIC2026»)
+  function leerMunicion(XLSX, hoja, archivo) {
     const rango = XLSX.utils.decode_range(hoja['!ref'] || 'A1');
     const celda = (f, c) => hoja[XLSX.utils.encode_cell({ r: f, c })];
     const texto = (f, c) => limpiar((celda(f, c) || {}).v);
     let fila = -1;
     for (let f = rango.s.r; f <= Math.min(rango.e.r, rango.s.r + 40) && fila < 0; f++) {
       for (let c = rango.s.c; c <= rango.e.c; c++) if (/DISPONIBLE/.test(normal(texto(f, c))) && /MUNICION/.test(normal(texto(f, c)))) { fila = f; break; }
+      if (fila < 0) {
+        const titulos = [];
+        for (let c = rango.s.c; c <= rango.e.c; c++) titulos.push(normal(texto(f, c)));
+        if (titulos.includes('NOMENCLATURA') && titulos.some((t) => t.startsWith('CONSUMIDO')) && titulos.some((t) => /^DISPONIBLE|^STOCK/.test(t))) fila = f;
+      }
     }
     if (fila < 0) return null;
 
     const col = { actividades: [] };
     for (let c = rango.s.c; c <= rango.e.c; c++) {
       const n = normal(texto(fila, c));
-      if (/^MUNICION.*CALIBRE|^MUNICIONES/.test(n)) col.nombre = c;
-      else if (n.startsWith('ASIGNACION')) col.asignado = c;
-      else if (n.startsWith('TOTAL CONSUMIDO')) col.consumido = c;
+      if (/^MUNICION.*CALIBRE|^MUNICIONES|^NOMENCLATURA/.test(n)) col.nombre = c;
+      else if (/^MUNICION SIN AUTORIZACION/.test(n)) col.sinAutorizacion = c;
+      else if (/^DISPONIBLE CON AUTORIZACION/.test(n)) col.conAutorizacion = c;
+      else if (n.startsWith('STOCK')) col.stock = c;
+      else if (/^ASIGNACION|^AUTORIZACION/.test(n)) col.asignado = c;
+      else if (/^TOTAL CONSUMIDO|^CONSUMIDO/.test(n)) col.consumido = c;
       else if (n.includes('CONSUMO') && n.includes('%')) col.porcentaje = c;
       else if (n.includes('DISPONIBLE')) col.disponible = c;
       else if (n.startsWith('OBSERV')) col.obs = c;
     }
     if (col.nombre == null) col.nombre = rango.s.c;
     // Actividades: los subtítulos de la fila de abajo, entre la asignación y el total consumido
+    const porAutorizacion = col.conAutorizacion != null || col.sinAutorizacion != null || col.stock != null;
     const hasta = col.consumido != null ? col.consumido : rango.e.c;
-    for (let c = (col.asignado != null ? col.asignado + 1 : col.nombre + 1); c < hasta; c++) {
+    for (let c = (col.asignado != null ? col.asignado + 1 : col.nombre + 1); c < hasta && !porAutorizacion; c++) {
       const t = texto(fila + 1, c);
       if (t) col.actividades.push({ col: c, nombre: t });
     }
@@ -182,18 +195,24 @@
       const nombre = texto(f, col.nombre);
       if (!nombre) continue;
       // las filas de la firma (nombre, grado, cargo) no traen ningún número
-      const conNumeros = [col.asignado, col.consumido, col.disponible].some((c) => c != null && typeof (celda(f, c) || {}).v === 'number');
+      const conNumeros = [col.asignado, col.consumido, col.disponible, col.stock].some((c) => c != null && typeof (celda(f, c) || {}).v === 'number');
       if (!conNumeros) continue;
       const actividades = {};
       let suma = 0;
       for (const a of col.actividades) { const n = valor(f, a.col); if (n) { actividades[a.nombre] = n; suma += n; } }
+      const con = valor(f, col.conAutorizacion);
+      const sin = valor(f, col.sinAutorizacion);
+      const consumido = valor(f, col.consumido);
       municiones.push({
         nombre,
         asignado: valor(f, col.asignado),
         actividades,
-        sumaActividades: suma,
-        consumido: valor(f, col.consumido),
-        disponible: valor(f, col.disponible),
+        // el formato nuevo no trae las actividades: no hay suma que revisar
+        sumaActividades: porAutorizacion ? consumido : suma,
+        consumido,
+        // en el formato nuevo lo disponible es todo el stock, con o sin autorización de consumo
+        disponible: !porAutorizacion ? valor(f, col.disponible) : col.stock != null ? valor(f, col.stock) : con + sin,
+        ...(porAutorizacion ? { conAutorizacion: con, sinAutorizacion: sin } : {}),
         nota: texto(f, col.obs),
         fila: f + 1
       });
@@ -211,7 +230,16 @@
       }
     }
     const m = normal(titulo).match(/AL\s*(\d{1,2})\s*(ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC)\s*(\d{4})?/);
-    const corte = m ? new Date(Number(m[3] || anio || new Date().getFullYear()), MESES[m[2]], Number(m[1]), 12).toISOString() : null;
+    let corte = m ? new Date(Number(m[3] || anio || new Date().getFullYear()), MESES[m[2]], Number(m[1]), 12) : null;
+    // Si el título no trae la fecha: la del pie («SAN BERNARDO, 29DIC2026») o la del nombre del archivo
+    for (let f = fila + 1; f <= rango.e.r && !corte; f++) {
+      for (let c = rango.s.c; c <= rango.e.c && !corte; c++) {
+        const t = texto(f, c);
+        if (/^[^\d]{0,40}\d{1,2}\s*[A-Z]{3}\s*\d{4}\.?$/.test(normal(t))) corte = fechaEnNombre(t);
+      }
+    }
+    corte = corte || fechaEnNombre(archivo || '');
+    corte = corte ? corte.toISOString() : null;
     return { titulo, corte, actividades: col.actividades.map((a) => a.nombre), municiones };
   }
 
@@ -248,7 +276,7 @@
     const fecha = () => { const f = fechaDeLosDatos(wb, archivo, modificado); return { fechaDatos: f.fecha, origenFecha: f.origen }; };
     // ¿Es el cuadro de munición?
     for (const n of wb.SheetNames) {
-      const mun = leerMunicion(XLSX, wb.Sheets[n]);
+      const mun = leerMunicion(XLSX, wb.Sheets[n], archivo);
       if (mun && mun.municiones.length) {
         // la información es de la fecha de corte del cuadro («… AL 30OCT»), aunque el Excel se haya guardado después
         const f = mun.corte ? { fechaDatos: mun.corte, origenFecha: 'fecha de corte del cuadro' } : fecha();
@@ -261,7 +289,7 @@
       dist = leerDistribucion(XLSX, wb.Sheets[n]);
       if (dist) break;
     }
-    if (!dist) throw new Error('No encontré la tabla de distribución (falta la columna NOMENCLATURA).');
+    if (!dist) throw new Error('No reconozco los títulos de este Excel. Lo que ya estaba cargado no se tocó.');
     const hojaCon = (palabra) => wb.SheetNames.find((n) => normal(n).includes(palabra));
     const oal = hojaCon('OAL');
     const comb = hojaCon('COMBUSTIBLE');

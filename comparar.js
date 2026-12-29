@@ -6,6 +6,9 @@
   const normal = (t) => String(t == null ? '' : t).toUpperCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Z0-9]+/g, ' ').trim();
   // El CIMAGE a veces viene sin el 0 inicial: se completa a 10 dígitos
   const codigo = (a) => { const d = String(a.cimage || '').replace(/\D/g, ''); return d ? d.padStart(10, '0') : ''; };
+  // Munición: el S-4 escribe el mismo nombre de varias formas («CARTUCHO 7,62X51» / «CARTUCHOS 7,62 X 51 MM», «LAW» / «LOW»)
+  const parecido = (a) => normal(a.nombre).replace(/(\d) ?X ?(\d)/g, '$1X$2').replace(/(\d)MM\b/g, '$1').split(' ')
+    .filter((p) => !/^(MM|CAL|DE|PARA)$/.test(p)).map((p) => (p === 'LOW' ? 'LAW' : p.replace(/S$/, ''))).join(' ');
   const articulos = (d) => (d && (d.clase === 'municion' ? d.municiones : d.activos)) || [];
 
   // Junta las filas repetidas (mismo código y nombre) en una sola, sumando sus cantidades
@@ -29,7 +32,7 @@
     for (const [clave, b] of [...ahora]) {
       if (antes.has(clave)) { pares.push([antes.get(clave), b]); antes.delete(clave); ahora.delete(clave); }
     }
-    for (const llave of [codigo, (a) => normal(a.nombre)]) {
+    for (const llave of [codigo, (a) => normal(a.nombre), ...(nuevo.clase === 'municion' ? [parecido] : [])]) {
       const porLlave = (mapa) => {
         const g = new Map();
         for (const [clave, a] of mapa) { const k = llave(a); if (k) g.set(k, (g.get(k) || []).concat([[clave, a]])); }
