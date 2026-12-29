@@ -157,7 +157,8 @@
     $('fuente').textContent = 'Material y equipo de la Escuela de Infantería';
   }
 
-  function mostrarDatos(datos) {
+  function mostrarDatos(original) {
+    const datos = LeerExcel.conSaldo(original);
     estado.datos = datos;
     estado.cat = '';
     estado.catMun = '';
@@ -222,7 +223,7 @@
 
   function pintarCambios() {
     const d = estado.datos;
-    const previo = estado.anteriores[d.clase || 'activos'];
+    const previo = LeerExcel.conSaldo(estado.anteriores[d.clase || 'activos']);
     const lista = previo ? Comparar.comparar(previo, d) : [];
     $('nCambios').textContent = lista.length || '';
     if (!previo) {
@@ -262,7 +263,7 @@
           .concat(c.datos.map((x) => `<span class="etiqueta">${esc(tit[x.clave] || x.nombre)}: <b>${paso(x)}</b></span>`)).join('');
         return `<div class="item cambio">
           <div><div class="tipo cb-${c.tipo}">${t.signo} ${t.texto}</div><div class="nombre">${esc(c.articulo.nombre)}</div></div>
-          <div class="total"><b>${c.antes === c.ahora ? miles(c.ahora) : paso(c)}</b><small>${esMunicion ? esc(tit.disponible) : esVestuario() ? 'suma de las unidades' : 'en total'}</small></div>
+          <div class="total"><b>${c.antes === c.ahora ? miles(c.ahora) : paso(c)}</b><small>${esMunicion ? esc(tit.disponible) : esVestuario() ? (d.almacen ? 'CARGO' : 'suma de las unidades') : 'en total'}</small></div>
           ${detalle ? `<div class="reparto">${detalle}</div>` : ''}
           <div class="nota explica">${explica}</div></div>`;
       }).join('')}</div>`;
@@ -430,7 +431,11 @@
   const esVestuario = () => estado.datos.clase === 'vestuario';
   const cantidadVista = (a, unidad) => (esVestuario() && !unidad ? a.cargo : cantidad(a, unidad));
   const partesDe = (a, u) => ((a.partes || {})[u] || []).map(([t, n]) => `${t}: ${miles(n)}`).join(' · ');
-  const textoDiferencia = (a) => (esVestuario()
+  // De qué categoría es lo que el Excel anota en el almacén, p. ej. « · 2da categoría (II)»
+  const categoriaAlmacen = (a) => ((a.partes || {})[estado.datos.almacen] || []).map(([t]) => ' · ' + t).join('');
+  const textoDiferencia = (a) => (a.saldo != null
+    ? `Quedan ${miles(a.saldo)} en ${estado.datos.almacen}, pero el Excel anota ${miles(a.anotado)}: ${miles(Math.abs(a.diferencia))} ${a.diferencia < 0 ? 'menos' : 'más'}`
+    : esVestuario()
     ? `CARGO dice ${miles(a.cargo)} y las unidades suman ${miles(a.total)}: ${a.diferencia < 0 ? 'faltan' : 'sobran'} ${miles(Math.abs(a.diferencia))}`
     : `El cargo dice ${miles(a.cargo)} y lo distribuido suma ${miles(a.total)}`);
 
@@ -496,14 +501,15 @@
       ? `${lista.length} resultado${lista.length === 1 ? '' : 's'} · ${esVestuario() ? `${unidad || 'CARGO'}: ${miles(suma)}` : `${miles(suma)} unidades${unidad ? ' a cargo de ' + unidad : ''}`}`
       : 'No hay material con esos filtros.';
     $('lista').innerHTML = lista.map((a) => {
-      const reparto = Object.entries(a.reparto)
+      const reparto = Object.entries(a.reparto).filter(([u]) => u !== estado.datos.almacen)
         .map(([u, n]) => `<span class="etiqueta ${u === unidad ? 'marcada' : ''}">${esc(u)}: <b>${miles(n)}</b>${partesDe(a, u) ? ` <small>${esc(partesDe(a, u))}</small>` : ''}</span>`).join('');
       const rev = a.revista ? `${REVISTA[a.revista].punto} ${REVISTA[a.revista].texto} · ` : '';
       const aviso = a.diferencia ? `<div class="alerta-txt">⚠ ${textoDiferencia(a)}</div>` : '';
       return `<button class="item ${a.revista || ''}" data-fila="${a.fila}">
         <div><div class="tipo">${rev}${etiquetaCat(a)}</div><div class="nombre">${resaltar(a.nombre, palabras)}</div></div>
         <div class="total"><b>${miles(cantidadVista(a, unidad))}</b><small>${esVestuario() ? esc(unidad || 'CARGO') : unidad ? 'en ' + esc(unidad) : 'en total'}</small></div>
-        <div class="reparto">${reparto || '<span class="nota">Sin distribución</span>'}</div>
+        <div class="reparto">${reparto || `<span class="nota">${a.saldo != null ? 'Nada entregado' : 'Sin distribución'}</span>`}</div>
+        ${a.saldo != null ? `<dl class="columnas"><dt>Entregado</dt><dd>${miles(a.entregado)}</dd><dt>Queda en ${esc(estado.datos.almacen + categoriaAlmacen(a))}</dt><dd>${miles(a.saldo)}</dd></dl>` : ''}
         ${aviso}
         ${a.nota ? `<div class="nota-txt">📝 ${resaltar(a.nota, palabras)}</div>` : ''}
       </button>`;
@@ -517,7 +523,7 @@
     const barras = estado.datos.unidades.filter((u) => a.reparto[u]).map((u) => `
       <div class="barra-unidad"><span>${esc(u)}</span>
         <div class="fondo-barra"><div class="relleno" style="width:${(a.reparto[u] / max) * 100}%"></div></div>
-        <span class="num">${miles(a.reparto[u])}</span></div>${partesDe(a, u) ? `<div class="nota">${esc(u)}: ${esc(partesDe(a, u))}</div>` : ''}`).join('');
+        <span class="num">${miles(a.reparto[u])}</span></div>${u !== estado.datos.almacen && partesDe(a, u) ? `<div class="nota">${esc(u)}: ${esc(partesDe(a, u))}</div>` : ''}`).join('');
     // Movimientos OAL que nombran este material (por la palabra más distintiva)
     const mov = estado.datos.movimientos;
     const iNom = mov.titulos.findIndex((t) => normal(t) === 'NOMENCLATURA');
@@ -527,7 +533,10 @@
       <div class="tipo">${etiquetaCat(a)}</div>
       <h2>${esc(a.nombre)}</h2>
       <dl class="datos-ficha">
-        ${esVestuario() ? `<dt>CARGO</dt><dd><b>${miles(a.cargo)}</b></dd><dt>${SUMA_UNIDADES}</dt><dd>${miles(a.total)}${a.diferencia ? `<div class="alerta-txt">${textoDiferencia(a)}</div>` : ''}</dd>`
+        ${a.saldo != null ? `<dt>CARGO</dt><dd><b>${miles(a.cargo)}</b></dd><dt>Entregado</dt><dd>${miles(a.entregado)}</dd>
+        <dt>Queda en ${esc(estado.datos.almacen)}</dt><dd>${miles(a.saldo)}</dd>
+        <dt>El Excel anota en ${esc(estado.datos.almacen)}</dt><dd>${miles(a.anotado)}${esc(categoriaAlmacen(a))}${a.diferencia ? `<div class="alerta-txt">${textoDiferencia(a)}</div>` : ''}</dd>`
+    : esVestuario() ? `<dt>CARGO</dt><dd><b>${miles(a.cargo)}</b></dd><dt>${SUMA_UNIDADES}</dt><dd>${miles(a.total)}${a.diferencia ? `<div class="alerta-txt">${textoDiferencia(a)}</div>` : ''}</dd>`
     : `<dt>Total distribuido</dt><dd><b>${miles(a.total)}</b></dd>
         <dt>Cargo</dt><dd>${miles(a.cargo)}${a.diferencia ? ` <span class="alerta-txt">(diferencia ${miles(a.diferencia)})</span>` : ''}</dd>`}
         ${a.nota ? `<dt>Observación</dt><dd class="nota-txt">📝 ${esc(a.nota)}</dd>` : ''}
@@ -587,7 +596,13 @@
           filas: conNota.map((a) => [a.n, a.nombre, miles(a.total), a.nota]) }, ['CANTIDAD'])}</div>`);
     }
     const conDiferencia = d.activos.filter((a) => a.diferencia);
-    if (conDiferencia.length) {
+    if (conDiferencia.length && d.almacen) {
+      bloques.push(`<div class="bloque-alerta grave"><h3>⚠️ ${esc(d.almacen)} no cuadra (${conDiferencia.length})</h3>
+        <p>Lo que queda en ${esc(d.almacen)} es CARGO menos lo entregado a las unidades. El Excel anota otra cantidad: revisar con el S-4.</p>
+        ${tablaHTML({ titulos: ['N.°', 'NOMENCLATURA', 'CARGO', 'Entregado', 'Queda', 'Anotado en el Excel', 'Diferencia'],
+          filas: conDiferencia.map((a) => [a.n, a.nombre, miles(a.cargo), miles(a.entregado), miles(a.saldo), miles(a.anotado), miles(a.diferencia)]) },
+        ['CARGO', 'ENTREGADO', 'QUEDA', 'ANOTADO', 'DIFERENCIA'])}</div>`);
+    } else if (conDiferencia.length) {
       bloques.push(`<div class="bloque-alerta grave"><h3>⚠️ ${esVestuario() ? 'CARGO distinto a la suma de las unidades' : 'Cargo distinto a lo distribuido'} (${conDiferencia.length})</h3>
         <p>La columna CARGO no coincide con la suma de las unidades. Revisar en el Excel.</p>
         ${tablaHTML({ titulos: esVestuario() ? ['N.°', 'NOMENCLATURA', 'CARGO', SUMA_UNIDADES, 'Diferencia'] : ['N°', 'Nomenclatura', 'Cargo', 'Distribuido', 'Diferencia'],

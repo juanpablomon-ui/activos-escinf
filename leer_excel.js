@@ -329,7 +329,22 @@
     };
   }
 
-  const api = { leer, fechaEnNombre, TIPO_SIN };
+  // Vestuario: todo sale del ALM GRAL y lo que no se entrega queda ahí. ALM GRAL pasa a ser CARGO menos lo entregado;
+  // lo que anota el Excel queda en `anotado` para avisar si no coincide (diferencia = anotado menos lo que queda).
+  function conSaldo(d) {
+    const alm = d && d.clase === 'vestuario' && d.unidades.find((u) => /^ALM\w*\.? (GRAL|GENERAL)/.test(normal(u)));
+    if (!alm) return d;
+    const activos = d.activos.map((a) => {
+      const anotado = a.reparto[alm] || 0;
+      const entregado = a.total - anotado;
+      const saldo = a.cargo - entregado;
+      const { [alm]: _, ...resto } = a.reparto;
+      return { ...a, reparto: saldo ? { [alm]: saldo, ...resto } : resto, total: a.cargo, anotado, entregado, saldo, diferencia: anotado - saldo };
+    });
+    return { ...d, almacen: alm, activos };
+  }
+
+  const api = { leer, conSaldo, fechaEnNombre, TIPO_SIN };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else raiz.LeerExcel = api;
 })(this);
