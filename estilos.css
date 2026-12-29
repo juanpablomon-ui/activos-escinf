@@ -265,6 +265,11 @@ mark { background: #ffe58a; color: inherit; border-radius: 2px; }
 /* Munición: barra de consumo con la marca de lo que debería llevarse a la fecha de corte */
 .item.atrasada { border-left-color: var(--rojo); }
 .item.al-dia { border-left-color: var(--verde-rev); }
+.columnas { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr auto; margin: 4px 0; font-size: 13px; }
+.columnas dt, .columnas dd { margin: 0; padding: 4px 0; border-top: 1px dotted var(--linea); }
+.columnas dt { color: var(--suave); padding-right: 12px; }
+.columnas dd { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.columnas small { font-weight: 400; color: var(--suave); }
 .consumo { grid-column: 1 / -1; }
 .consumo .fondo-barra { position: relative; background: var(--verde-claro); border-radius: 4px; height: 14px; overflow: visible; }
 .consumo .relleno { background: var(--verde); height: 100%; border-radius: 4px; max-width: 100%; }

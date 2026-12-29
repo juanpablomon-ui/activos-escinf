@@ -240,7 +240,11 @@
     }
     corte = corte || fechaEnNombre(archivo || '');
     corte = corte ? corte.toISOString() : null;
-    return { titulo, corte, actividades: col.actividades.map((a) => a.nombre), municiones };
+    // Los títulos tal como los escribe el S-4: la app muestra cada cantidad con el suyo
+    const titulos = {};
+    for (const [clave, c] of Object.entries({ asignado: col.asignado, consumido: col.consumido, conAutorizacion: col.conAutorizacion,
+      sinAutorizacion: col.sinAutorizacion, disponible: porAutorizacion ? col.stock : col.disponible })) if (c != null) titulos[clave] = texto(fila, c);
+    return { titulo, titulos, corte, actividades: col.actividades.map((a) => a.nombre), municiones };
   }
 
   // Hojas simples (OAL y combustible): primera fila = títulos

@@ -57,7 +57,7 @@
   function comparar(anterior, nuevo) {
     const esMunicion = nuevo.clase === 'municion';
     const cuanto = (a) => (a ? (esMunicion ? a.disponible : a.total) || 0 : 0);
-    const otros = esMunicion ? [['consumido', 'Consumido'], ['asignado', 'Asignado']] : [['cargo', 'Cargo']];
+    const otros = esMunicion ? [['asignado', 'Asignado'], ['consumido', 'Consumido'], ['conAutorizacion', 'Con autorización'], ['sinAutorizacion', 'Sin autorización']] : [['cargo', 'Cargo']];
     const cambios = [];
     for (const [a, b] of emparejar(anterior, nuevo)) {
       const antes = cuanto(a);
@@ -66,7 +66,7 @@
       const rb = (b && b.reparto) || {};
       const unidades = [...new Set([...Object.keys(ra), ...Object.keys(rb)])]
         .map((u) => ({ unidad: u, antes: ra[u] || 0, ahora: rb[u] || 0 })).filter((x) => x.antes !== x.ahora);
-      const datos = a && b ? otros.filter(([k]) => (a[k] || 0) !== (b[k] || 0)).map(([k, nombre]) => ({ nombre, antes: a[k] || 0, ahora: b[k] || 0 })) : [];
+      const datos = a && b ? otros.filter(([k]) => (a[k] != null && b[k] != null) || /^(cargo|asignado|consumido)$/.test(k)).filter(([k]) => (a[k] || 0) !== (b[k] || 0)).map(([k, nombre]) => ({ clave: k, nombre, antes: a[k] || 0, ahora: b[k] || 0 })) : [];
       const tipo = !a ? 'nuevo' : !b ? 'falta' : ahora > antes ? 'sube' : ahora < antes ? 'baja' : unidades.length ? 'mueve' : datos.length ? 'otro' : null;
       if (tipo) cambios.push({ tipo, articulo: b || a, antes, ahora, unidades, datos });
     }

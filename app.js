@@ -241,6 +241,7 @@
     const quitadas = d.unidades ? (previo.unidades || []).filter((u) => !d.unidades.includes(u)) : [];
     const columnas = [nuevas.length ? 'aparecen ' + nuevas.join(', ') : '', quitadas.length ? 'ya no están ' + quitadas.join(', ') : ''].filter(Boolean).join('; ');
     const esMunicion = d.clase === 'municion';
+    const tit = esMunicion ? titulosMunicion(d) : {};
     $('cambios').innerHTML = `<div class="bloque-alerta"><b>${lista.length} cambio${lista.length === 1 ? '' : 's'}</b> entre el ${dia(fa)} y el ${dia(fb)}
         <div class="nota">Antes: ${esc(previo.archivo)}<br>Ahora: ${esc(d.archivo)}</div>
         ${alReves ? '<div class="alerta-txt">⚠️ El último Excel que cargó es más antiguo que el anterior: los cambios se leen al revés.</div>' : ''}
@@ -250,18 +251,18 @@
         const dif = c.ahora - c.antes;
         const t = CAMBIOS[c.tipo];
         const explica = {
-          sube: `${miles(dif)} más${esMunicion ? ' disponibles' : ''}`,
-          baja: `${miles(-dif)} menos${esMunicion ? ' disponibles' : ''}`,
+          sube: `${miles(dif)} más`,
+          baja: `${miles(-dif)} menos`,
           mueve: 'El total es el mismo, cambió la distribución',
           nuevo: 'No estaba en el Excel anterior',
           falta: 'Estaba en el Excel anterior y ahora no aparece',
-          otro: esMunicion ? 'Lo disponible no cambió' : 'La distribución no cambió'
+          otro: esMunicion ? `${esc(tit.disponible)} no cambió` : 'La distribución no cambió'
         }[c.tipo];
         const detalle = c.unidades.map((u) => `<span class="etiqueta">${esc(u.unidad)}: <b>${paso(u)}</b></span>`)
-          .concat(c.datos.map((x) => `<span class="etiqueta">${x.nombre}: <b>${paso(x)}</b></span>`)).join('');
+          .concat(c.datos.map((x) => `<span class="etiqueta">${esc(tit[x.clave] || x.nombre)}: <b>${paso(x)}</b></span>`)).join('');
         return `<div class="item cambio">
           <div><div class="tipo cb-${c.tipo}">${t.signo} ${t.texto}</div><div class="nombre">${esc(c.articulo.nombre)}</div></div>
-          <div class="total"><b>${c.antes === c.ahora ? miles(c.ahora) : paso(c)}</b><small>${esMunicion ? 'disponible' : 'en total'}</small></div>
+          <div class="total"><b>${c.antes === c.ahora ? miles(c.ahora) : paso(c)}</b><small>${esMunicion ? esc(tit.disponible) : 'en total'}</small></div>
           ${detalle ? `<div class="reparto">${detalle}</div>` : ''}
           <div class="nota explica">${explica}</div></div>`;
       }).join('')}</div>`;
@@ -275,6 +276,12 @@
     const fin = new Date(corte.getFullYear() + 1, 0, 1);
     return { corte, esperado: Math.min(1, (corte - inicio) / (fin - inicio)) };
   }
+
+  // Títulos de las columnas tal como vienen en el Excel (los de aquí son para lo cargado antes de la 1.6.2)
+  const TITULOS_MUNICION = { asignado: 'Asignación de consumo 2026', consumido: 'Total consumido', disponible: 'MUNICIÓN DISPONIBLE' };
+  const TITULOS_AUTORIZACION = { asignado: 'AUTORIZACIÓN CONSUMO 2026', consumido: 'CONSUMIDO A LA FECHA',
+    conAutorizacion: 'DISPONIBLE CON AUTORIZACIÓN DE CONSUMO 2026', sinAutorizacion: 'MUNICIÓN SIN AUTORIZACIÓN DE CONSUMO (DIVEDUC)', disponible: 'STOCK SIGLE' };
+  const titulosMunicion = (d) => ({ ...(d.municiones.some((m) => m.conAutorizacion != null) ? TITULOS_AUTORIZACION : TITULOS_MUNICION), ...d.titulos });
 
   // Cuentas de cada munición: % consumido, lo que falta consumir y si alcanza lo disponible
   function cuentasMunicion(m, esperado) {
@@ -294,8 +301,9 @@
     const d = estado.datos;
     const { corte, esperado } = avanceDelAnio(d);
     $('corteMun').innerHTML = `${esc(d.titulo || 'Situación de munición')}.<br>
-      Al ${corte.toLocaleDateString('es-CL')} ya pasó el <b>${porc(esperado)}</b> del año: la munición asignada
-      que lleve menos que eso consumido se marca <b style="color:var(--rojo)">en rojo (consumo atrasado)</b>.`;
+      Al ${corte.toLocaleDateString('es-CL')} ya pasó el <b>${porc(esperado)}</b> del año: la munición que lleve
+      menos que eso consumido de «${esc(titulosMunicion(d).asignado)}» se marca <b style="color:var(--rojo)">en rojo (consumo atrasado)</b>.`;
+    const tit = titulosMunicion(d);
     const asignadas = d.municiones.filter((m) => m.asignado > 0);
     const asignado = asignadas.reduce((s, m) => s + m.asignado, 0);
     const consumido = asignadas.reduce((s, m) => s + Math.min(m.consumido, m.asignado), 0);
@@ -303,11 +311,11 @@
     const noAlcanza = asignadas.filter((m) => cuentasMunicion(m, esperado).noAlcanza).length;
     $('resumenMun').innerHTML = [
       [d.municiones.length, 'tipos de munición'],
-      [asignadas.length, 'con asignación de consumo 2026'],
-      [porc(asignado ? consumido / asignado : 0), 'consumido de lo asignado (total)'],
+      [asignadas.length, 'con ' + esc(tit.asignado)],
+      [porc(asignado ? consumido / asignado : 0), esc(tit.consumido) + ' (% de ' + esc(tit.asignado) + ')'],
       [atrasadas, 'con consumo atrasado'],
-      [noAlcanza, 'no alcanza lo disponible'],
-      [d.municiones.filter((m) => m.disponible > 0).length, 'con munición disponible']
+      [noAlcanza, 'no alcanza ' + esc(tit.disponible)],
+      [d.municiones.filter((m) => m.disponible > 0).length, 'con ' + esc(tit.disponible)]
     ].map(([n, t]) => `<div class="cifra"><b>${n}</b><span>${t}</span></div>`).join('');
     pintarListaMunicion();
   }
@@ -315,6 +323,13 @@
   function pintarListaMunicion() {
     const d = estado.datos;
     const { esperado } = avanceDelAnio(d);
+    const tit = titulosMunicion(d);
+    // Los filtros y el orden también usan los títulos del Excel
+    const opcion = (id, valor, t) => { document.querySelector(`#${id} option[value="${valor}"]`).textContent = t; };
+    opcion('filtroMun', 'asignada', 'Con ' + tit.asignado);
+    opcion('filtroMun', 'no_alcanza', '⚠️ No alcanza ' + tit.disponible);
+    opcion('filtroMun', 'disponible', 'Con ' + tit.disponible);
+    opcion('ordenMun', 'disponible', 'Mayor ' + tit.disponible + ' primero');
     const palabras = normal($('busquedaMun').value).split(/\s+/).filter(Boolean);
     const filtro = $('filtroMun').value;
     let lista = d.municiones.map((m) => ({ m, c: cuentasMunicion(m, esperado) })).filter(({ m, c }) => {
@@ -339,19 +354,20 @@
       const barra = m.asignado ? `<div class="consumo">
           <div class="fondo-barra"><div class="relleno" style="width:${Math.min(100, c.pct * 100)}%"></div>
             <div class="meta" style="left:${esperado * 100}%" title="Lo que debería llevarse a la fecha de corte"></div></div>
-          <div class="linea"><span>Asignado <b>${miles(m.asignado)}</b></span><span>Consumido <b>${miles(m.consumido)}</b> (${porc(c.pct)})</span>
-            <span>Falta consumir <b>${miles(c.falta)}</b></span></div></div>`
-        : `<div class="consumo"><div class="linea"><span>Sin asignación de consumo 2026</span>${m.consumido ? `<span>Consumido <b>${miles(m.consumido)}</b></span>` : ''}</div></div>`;
+        </div>` : '';
+      // Cada columna del Excel con su título, en el mismo orden
+      const columnas = `<dl class="columnas">${['asignado', 'consumido', 'conAutorizacion', 'sinAutorizacion'].filter((k) => m[k] != null)
+        .map((k) => `<dt>${esc(tit[k])}</dt><dd>${miles(m[k])}${k === 'consumido' && m.asignado ? ` <small>(${porc(c.pct)})</small>` : ''}</dd>`).join('')}</dl>`;
       const avisos = [
         c.atrasada ? `🔴 Consumo atrasado: lleva ${porc(c.pct)} y ya pasó el ${porc(esperado)} del año` : '',
-        c.noAlcanza ? `⚠️ No alcanza: faltan consumir ${miles(c.falta)} y hay ${miles(m.disponible)} disponibles` : '',
-        c.descuadre ? `⚠️ Las actividades suman ${miles(m.sumaActividades)} pero el total consumido dice ${miles(m.consumido)}` : ''
+        c.noAlcanza ? `⚠️ No alcanza: faltan ${miles(c.falta)} por consumir y ${esc(tit.disponible)} es ${miles(m.disponible)}` : '',
+        c.descuadre ? `⚠️ Las actividades suman ${miles(m.sumaActividades)} pero «${esc(tit.consumido)}» dice ${miles(m.consumido)}` : ''
       ].filter(Boolean).map((t) => `<div class="alerta-txt">${t}</div>`).join('');
       return `<div class="item ${m.asignado ? (c.atrasada ? 'atrasada' : 'al-dia') : ''}">
         <div><div class="tipo">${etiquetaCat(m)}</div><div class="nombre">${resaltar(m.nombre, palabras)}</div></div>
-        <div class="total"><b>${miles(m.disponible)}</b><small>disponible</small></div>
-        ${m.conAutorizacion != null ? `<div class="reparto"><span class="etiqueta">Con autorización: <b>${miles(m.conAutorizacion)}</b></span><span class="etiqueta">Sin autorización: <b>${miles(m.sinAutorizacion)}</b></span></div>` : ''}
+        <div class="total"><b>${miles(m.disponible)}</b><small>${esc(tit.disponible)}</small></div>
         ${actividades ? `<div class="reparto">${actividades}</div>` : ''}
+        ${columnas}
         ${barra}
         ${avisos}
         ${m.nota ? `<div class="nota-txt">📝 ${resaltar(m.nota, palabras)}</div>` : ''}
@@ -362,34 +378,36 @@
   function alertasMunicion() {
     const d = estado.datos;
     const { esperado } = avanceDelAnio(d);
+    const tit = titulosMunicion(d);
+    const FALTA = 'Falta por consumir (cálculo de la app)';
     const con = d.municiones.map((m) => ({ m, c: cuentasMunicion(m, esperado) }));
     const bloques = [];
     const noAlcanza = con.filter((x) => x.c.noAlcanza);
     if (noAlcanza.length) {
-      bloques.push(`<div class="bloque-alerta grave"><h3>⚠️ No alcanza lo disponible para cumplir lo asignado (${noAlcanza.length})</h3>
-        <p>Lo que falta consumir es más que la munición disponible: hay que pedirla o reprogramar.</p>
-        ${tablaHTML({ titulos: ['Munición', 'Asignado', 'Falta consumir', 'Disponible'],
-          filas: noAlcanza.map(({ m, c }) => [m.nombre, miles(m.asignado), miles(c.falta), miles(m.disponible)]) }, ['ASIGNADO', 'FALTA', 'DISPONIBLE'])}</div>`);
+      bloques.push(`<div class="bloque-alerta grave"><h3>⚠️ ${esc(tit.disponible)} no alcanza para lo que falta consumir (${noAlcanza.length})</h3>
+        <p>Lo que falta consumir (${esc(tit.asignado)} menos ${esc(tit.consumido)}) es más que ${esc(tit.disponible)}: hay que pedirla o reprogramar.</p>
+        ${tablaHTML({ titulos: ['Munición', tit.asignado, FALTA, tit.disponible],
+          filas: noAlcanza.map(({ m, c }) => [m.nombre, miles(m.asignado), miles(c.falta), miles(m.disponible)]) }, [tit.asignado, 'FALTA', tit.disponible].map(normal))}</div>`);
     }
     const atrasadas = con.filter((x) => x.c.atrasada);
     if (atrasadas.length) {
       bloques.push(`<div class="bloque-alerta"><h3>🔴 Consumo atrasado (${atrasadas.length})</h3>
         <p>Ya pasó el ${porc(esperado)} del año y esta munición lleva menos consumido que eso.</p>
-        ${tablaHTML({ titulos: ['Munición', 'Asignado', 'Consumido', '% consumo', 'Falta consumir'],
+        ${tablaHTML({ titulos: ['Munición', tit.asignado, tit.consumido, '% consumo', FALTA],
           filas: atrasadas.sort((x, y) => x.c.pct - y.c.pct).map(({ m, c }) => [m.nombre, miles(m.asignado), miles(m.consumido), porc(c.pct), miles(c.falta)]) },
-        ['ASIGNADO', 'CONSUMIDO', '% CONSUMO', 'FALTA'])}</div>`);
+        [tit.asignado, tit.consumido, '% CONSUMO', 'FALTA'].map(normal))}</div>`);
     }
     const descuadre = con.filter((x) => x.c.descuadre);
     if (descuadre.length) {
-      bloques.push(`<div class="bloque-alerta grave"><h3>⚠️ Total consumido no cuadra con las actividades (${descuadre.length})</h3>
-        <p>La suma de FOCO, FECOME, PEC, HBC y otros no es igual a la columna «Total consumido». Revisar en el Excel.</p>
-        ${tablaHTML({ titulos: ['Munición', 'Suma de actividades', 'Total consumido'],
-          filas: descuadre.map(({ m }) => [m.nombre, miles(m.sumaActividades), miles(m.consumido)]) }, ['SUMA', 'TOTAL'])}</div>`);
+      bloques.push(`<div class="bloque-alerta grave"><h3>⚠️ ${esc(tit.consumido)} no cuadra con las actividades (${descuadre.length})</h3>
+        <p>La suma de FOCO, FECOME, PEC, HBC y otros no es igual a la columna «${esc(tit.consumido)}». Revisar en el Excel.</p>
+        ${tablaHTML({ titulos: ['Munición', 'Suma de actividades', tit.consumido],
+          filas: descuadre.map(({ m }) => [m.nombre, miles(m.sumaActividades), miles(m.consumido)]) }, ['SUMA', normal(tit.consumido)])}</div>`);
     }
     const conNota = d.municiones.filter((m) => m.nota);
     if (conNota.length) {
       bloques.push(`<div class="bloque-alerta"><h3>📝 Observaciones del S-4 (${conNota.length})</h3>
-        ${tablaHTML({ titulos: ['Munición', 'Disponible', 'Observación'], filas: conNota.map((m) => [m.nombre, miles(m.disponible), m.nota]) }, ['DISPONIBLE'])}</div>`);
+        ${tablaHTML({ titulos: ['Munición', tit.disponible, 'Observación'], filas: conNota.map((m) => [m.nombre, miles(m.disponible), m.nota]) }, [normal(tit.disponible)])}</div>`);
     }
     return { html: bloques.join(''), cuenta: noAlcanza.length + descuadre.length };
   }
