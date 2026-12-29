@@ -124,7 +124,19 @@ tr.fila-vieja td { background: var(--rojo-claro); }
 }
 .pestanas button.activa { color: var(--verde); border-bottom-color: var(--verde); font-weight: 600; }
 .globo { background: var(--rojo); color: #fff; border-radius: 10px; padding: 1px 7px; font-size: 12px; }
-.globo:empty { display: none; }
+.globo:empty, .cuenta:empty { display: none; }
+.cuenta { background: var(--verde-claro); color: var(--verde); border-radius: 10px; padding: 1px 7px; font-size: 12px; }
+
+/* Cambios entre un Excel y el siguiente */
+.cat strong { font-size: 20px; }
+strong.cb-sube, .tipo.cb-sube, strong.cb-nuevo, .tipo.cb-nuevo { color: var(--verde); }
+strong.cb-baja, .tipo.cb-baja, strong.cb-falta, .tipo.cb-falta { color: var(--rojo); }
+strong.cb-mueve, .tipo.cb-mueve { color: #2458b0; }
+@media (prefers-color-scheme: dark) { strong.cb-baja, .tipo.cb-baja, strong.cb-falta, .tipo.cb-falta { color: #ffb4ab; } strong.cb-mueve, .tipo.cb-mueve { color: #9dc1ff; } }
+.cat.activo strong { color: inherit; }
+.item.cambio { cursor: default; }
+.item.cambio .total b { font-size: 19px; white-space: nowrap; }
+.item.cambio .reparto, .item.cambio .explica { grid-column: 1 / -1; }
 
 main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 

@@ -9,6 +9,8 @@
     vestuario: { nombre: 'vestuario y equipo', ejemplo: 'CUADRO DISTRIBUCIÓN VEST Y EQUIPO ESCINF 2026.xlsx' },
     municion: { nombre: 'munición', ejemplo: 'CUADROS MUNICIÓN AL 30OCT.xlsx' }
   };
+  // El Excel que estaba cargado antes, para ver qué cambió
+  const SUFIJO_ANTERIOR = '_anterior';
   const CLAVE_LIBRO = 'activos_escinf_libro';
   const DIAS_LIMITE = 15; // pasado este plazo, la información se considera vieja
   const REVISTA = {
@@ -18,7 +20,7 @@
   };
 
   const $ = (id) => document.getElementById(id);
-  const estado = { libros: { activos: null, vestuario: null, municion: null }, libro: 'activos', datos: null, cat: '', catMun: '', vista: 'buscar' };
+  const estado = { libros: { activos: null, vestuario: null, municion: null }, anteriores: { activos: null, vestuario: null, municion: null }, libro: 'activos', datos: null, tipoCambio: '', cat: '', catMun: '', vista: 'buscar' };
   // Categoría de un artículo (armamento, óptica…) y botones para filtrar por ella
   const catDe = (a) => Categorias.de(a, estado.datos.clase);
   const infoCat = (id) => Categorias.datos(estado.datos.clase, id);
@@ -53,6 +55,12 @@
   function recuperar(clase) {
     try { return JSON.parse(localStorage.getItem(CLAVES[clase]) || 'null'); } catch (e) { return null; }
   }
+  function guardarAnterior(clase, datos) {
+    try { localStorage.setItem(CLAVES[clase] + SUFIJO_ANTERIOR, JSON.stringify(datos)); } catch (e) { /* sin memoria: igual se muestra */ }
+  }
+  function recuperarAnterior(clase) {
+    try { return JSON.parse(localStorage.getItem(CLAVES[clase] + SUFIJO_ANTERIOR) || 'null'); } catch (e) { return null; }
+  }
   function recordarLibro() {
     try { localStorage.setItem(CLAVE_LIBRO, estado.libro); } catch (e) { /* no importa */ }
   }
@@ -66,8 +74,14 @@
         const libro = XLSX.read(new Uint8Array(lector.result), { type: 'array', cellStyles: true });
         const datos = LeerExcel.leer(XLSX, libro, archivo.name, archivo.lastModified);
         const clase = datos.clase || 'activos';
+        const anterior = Comparar.elegirAnterior(estado.libros[clase], estado.anteriores[clase], datos);
+        const hayNuevos = !!anterior && anterior !== estado.anteriores[clase];
         guardar(clase, datos);
+        if (hayNuevos) guardarAnterior(clase, anterior);
         estado.libros[clase] = datos;
+        estado.anteriores[clase] = anterior;
+        // si el Excel trae cambios, se muestran de inmediato
+        if (hayNuevos) estado.vista = 'cambios';
         cambiarLibro(clase);
       } catch (e) {
         alert('No pude leer el Excel.\n\n' + e.message);
@@ -147,6 +161,8 @@
     estado.datos = datos;
     estado.cat = '';
     estado.catMun = '';
+    estado.tipoCambio = '';
+    pintarCambios();
     $('bienvenida').hidden = true;
     $('pestanas').hidden = false;
     $('imprimir').hidden = false;
@@ -164,7 +180,7 @@
       pestana('combustible').hidden = true;
       pintarMunicion();
       pintarAlertas();
-      irA(estado.vista === 'alertas' ? 'alertas' : 'municion');
+      irA(['alertas', 'cambios'].includes(estado.vista) ? estado.vista : 'municion');
       return;
     }
     $('busqueda').placeholder = 'Escriba lo que busca: ' +
@@ -191,6 +207,64 @@
     pintarTabla($('tablaCombustible'), datos.combustible, ['CANTIDAD']);
     pintarAlertas();
     irA(estado.vista);
+  }
+
+  // ---------- Cambios entre el Excel anterior y el actual ----------
+  const CAMBIOS = {
+    sube: { signo: '▲', texto: 'Subió' },
+    baja: { signo: '▼', texto: 'Bajó' },
+    mueve: { signo: '⇄', texto: 'Se movió' },
+    nuevo: { signo: '＋', texto: 'Nuevo' },
+    falta: { signo: '✕', texto: 'Ya no está' },
+    otro: { signo: '•', texto: 'Otro dato' }
+  };
+  const paso = (x) => `${miles(x.antes)} → ${miles(x.ahora)}`;
+
+  function pintarCambios() {
+    const d = estado.datos;
+    const previo = estado.anteriores[d.clase || 'activos'];
+    const lista = previo ? Comparar.comparar(previo, d) : [];
+    $('nCambios').textContent = lista.length || '';
+    if (!previo) {
+      $('cambios').innerHTML = `<div class="bloque-alerta"><h3>🔄 Todavía no hay con qué comparar</h3>
+        <p>Cuando cargue el próximo Excel de ${LIBROS[d.clase || 'activos'].nombre}, aquí verá qué subió, qué bajó y qué cambió de unidad.</p>
+        <p class="nota">Si quiere verlo ahora, cargue primero un Excel anterior y después el más nuevo.</p></div>`;
+      return;
+    }
+    const fa = antiguedad(previo).fecha;
+    const fb = antiguedad(d).fecha;
+    const alReves = new Date(fb) < new Date(fa);
+    const cuenta = {};
+    lista.forEach((c) => { cuenta[c.tipo] = (cuenta[c.tipo] || 0) + 1; });
+    const boton = (id, n, texto) => `<button class="cat ${estado.tipoCambio === id ? 'activo' : ''}" data-cambio="${id}"><strong class="cb-${id}">${n}</strong><span>${texto}</span></button>`;
+    const nuevas = d.unidades ? d.unidades.filter((u) => !(previo.unidades || []).includes(u)) : [];
+    const quitadas = d.unidades ? (previo.unidades || []).filter((u) => !d.unidades.includes(u)) : [];
+    const columnas = [nuevas.length ? 'aparecen ' + nuevas.join(', ') : '', quitadas.length ? 'ya no están ' + quitadas.join(', ') : ''].filter(Boolean).join('; ');
+    const esMunicion = d.clase === 'municion';
+    $('cambios').innerHTML = `<div class="bloque-alerta"><b>${lista.length} cambio${lista.length === 1 ? '' : 's'}</b> entre el ${dia(fa)} y el ${dia(fb)}
+        <div class="nota">Antes: ${esc(previo.archivo)}<br>Ahora: ${esc(d.archivo)}</div>
+        ${alReves ? '<div class="alerta-txt">⚠️ El último Excel que cargó es más antiguo que el anterior: los cambios se leen al revés.</div>' : ''}
+        ${columnas ? `<div class="alerta-txt">⚠️ Cambiaron las unidades del Excel: ${esc(columnas)}. Si solo cambió el nombre, el material aparece como movido.</div>` : ''}</div>
+      ${lista.length ? `<div class="cats">${boton('', lista.length, 'Todos')}${Object.keys(CAMBIOS).filter((t) => cuenta[t]).map((t) => boton(t, cuenta[t], CAMBIOS[t].signo + ' ' + CAMBIOS[t].texto)).join('')}</div>` : '<p>Los dos Excel traen las mismas cantidades. 👍</p>'}
+      <div class="lista">${lista.filter((c) => !estado.tipoCambio || c.tipo === estado.tipoCambio).map((c) => {
+        const dif = c.ahora - c.antes;
+        const t = CAMBIOS[c.tipo];
+        const explica = {
+          sube: `${miles(dif)} más${esMunicion ? ' disponibles' : ''}`,
+          baja: `${miles(-dif)} menos${esMunicion ? ' disponibles' : ''}`,
+          mueve: 'El total es el mismo, cambió la distribución',
+          nuevo: 'No estaba en el Excel anterior',
+          falta: 'Estaba en el Excel anterior y ahora no aparece',
+          otro: esMunicion ? 'Lo disponible no cambió' : 'La distribución no cambió'
+        }[c.tipo];
+        const detalle = c.unidades.map((u) => `<span class="etiqueta">${esc(u.unidad)}: <b>${paso(u)}</b></span>`)
+          .concat(c.datos.map((x) => `<span class="etiqueta">${x.nombre}: <b>${paso(x)}</b></span>`)).join('');
+        return `<div class="item cambio">
+          <div><div class="tipo cb-${c.tipo}">${t.signo} ${t.texto}</div><div class="nombre">${esc(c.articulo.nombre)}</div></div>
+          <div class="total"><b>${c.antes === c.ahora ? miles(c.ahora) : paso(c)}</b><small>${esMunicion ? 'disponible' : 'en total'}</small></div>
+          ${detalle ? `<div class="reparto">${detalle}</div>` : ''}
+          <div class="nota explica">${explica}</div></div>`;
+      }).join('')}</div>`;
   }
 
   // ---------- Munición ----------
@@ -561,6 +635,10 @@
     const b = e.target.closest('button');
     if (b) irA(b.dataset.vista);
   });
+  $('cambios').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cambio]');
+    if (b) { estado.tipoCambio = b.dataset.cambio; pintarCambios(); }
+  });
   $('ficha').addEventListener('click', (e) => { if (e.target === $('ficha')) $('ficha').close(); });
   $('libros').addEventListener('click', (e) => {
     const b = e.target.closest('button');
@@ -580,6 +658,8 @@
   for (const clase of Object.keys(CLAVES)) {
     const previos = recuperar(clase);
     if (previos && (previos.activos || previos.municiones)) estado.libros[clase] = previos;
+    const antes = recuperarAnterior(clase);
+    if (antes && (antes.activos || antes.municiones)) estado.anteriores[clase] = antes;
   }
   let ultimo = 'activos';
   try { ultimo = localStorage.getItem(CLAVE_LIBRO) || 'activos'; } catch (e) { /* no importa */ }

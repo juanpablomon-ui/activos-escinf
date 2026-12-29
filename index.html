@@ -44,6 +44,7 @@
     <button data-vista="unidades">🏢 Por unidad</button>
     <button data-vista="movimientos">🔁 Movimientos OAL</button>
     <button data-vista="combustible">⛽ Combustible</button>
+    <button data-vista="cambios">🔄 Cambios <span id="nCambios" class="cuenta"></span></button>
     <button data-vista="alertas">⚠️ Alertas <span id="nAlertas" class="globo"></span></button>
   </nav>
 
@@ -130,6 +131,11 @@
       <div id="tablaCombustible"></div>
     </section>
 
+    <!-- Qué cambió entre el Excel anterior y el actual -->
+    <section id="vista-cambios" class="vista" hidden>
+      <div id="cambios"></div>
+    </section>
+
     <section id="vista-alertas" class="vista" hidden>
       <div id="listaAlertas"></div>
     </section>
@@ -144,6 +150,7 @@
   <script src="lib/xlsx.full.min.js"></script>
   <script src="leer_excel.js"></script>
   <script src="categorias.js"></script>
+  <script src="comparar.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
