@@ -137,6 +137,7 @@ strong.cb-mueve, .tipo.cb-mueve { color: #2458b0; }
 .item.cambio { cursor: default; }
 .item.cambio .total b { font-size: 19px; white-space: nowrap; }
 .item.cambio .reparto, .item.cambio .explica { grid-column: 1 / -1; }
+.item.cambio .etiqueta { white-space: normal; } /* los títulos del Excel son largos: que no se salgan del teléfono */
 
 main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 
