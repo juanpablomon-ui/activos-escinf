@@ -241,7 +241,7 @@
     const quitadas = d.unidades ? (previo.unidades || []).filter((u) => !d.unidades.includes(u)) : [];
     const columnas = [nuevas.length ? 'aparecen ' + nuevas.join(', ') : '', quitadas.length ? 'ya no están ' + quitadas.join(', ') : ''].filter(Boolean).join('; ');
     const esMunicion = d.clase === 'municion';
-    const tit = esMunicion ? titulosMunicion(d) : {};
+    const tit = esMunicion ? titulosMunicion(d) : esVestuario() ? { cargo: 'CARGO' } : {};
     $('cambios').innerHTML = `<div class="bloque-alerta"><b>${lista.length} cambio${lista.length === 1 ? '' : 's'}</b> entre el ${dia(fa)} y el ${dia(fb)}
         <div class="nota">Antes: ${esc(previo.archivo)}<br>Ahora: ${esc(d.archivo)}</div>
         ${alReves ? '<div class="alerta-txt">⚠️ El último Excel que cargó es más antiguo que el anterior: los cambios se leen al revés.</div>' : ''}
@@ -262,7 +262,7 @@
           .concat(c.datos.map((x) => `<span class="etiqueta">${esc(tit[x.clave] || x.nombre)}: <b>${paso(x)}</b></span>`)).join('');
         return `<div class="item cambio">
           <div><div class="tipo cb-${c.tipo}">${t.signo} ${t.texto}</div><div class="nombre">${esc(c.articulo.nombre)}</div></div>
-          <div class="total"><b>${c.antes === c.ahora ? miles(c.ahora) : paso(c)}</b><small>${esMunicion ? esc(tit.disponible) : 'en total'}</small></div>
+          <div class="total"><b>${c.antes === c.ahora ? miles(c.ahora) : paso(c)}</b><small>${esMunicion ? esc(tit.disponible) : esVestuario() ? 'suma de las unidades' : 'en total'}</small></div>
           ${detalle ? `<div class="reparto">${detalle}</div>` : ''}
           <div class="nota explica">${explica}</div></div>`;
       }).join('')}</div>`;
@@ -425,20 +425,26 @@
     return lista;
   }
 
+  // Vestuario: se usan los títulos del Excel; la suma de las unidades la calcula la app
+  const SUMA_UNIDADES = 'Suma de las unidades (cálculo de la app)';
+  const esVestuario = () => estado.datos.clase === 'vestuario';
+  const cantidadVista = (a, unidad) => (esVestuario() && !unidad ? a.cargo : cantidad(a, unidad));
+  const partesDe = (a, u) => ((a.partes || {})[u] || []).map(([t, n]) => `${t}: ${miles(n)}`).join(' · ');
+  const textoDiferencia = (a) => (esVestuario()
+    ? `CARGO dice ${miles(a.cargo)} y las unidades suman ${miles(a.total)}: ${a.diferencia < 0 ? 'faltan' : 'sobran'} ${miles(Math.abs(a.diferencia))}`
+    : `El cargo dice ${miles(a.cargo)} y lo distribuido suma ${miles(a.total)}`);
+
   function pintarResumen() {
     const d = estado.datos;
     const total = d.activos.reduce((s, a) => s + a.total, 0);
     const cifra = ([n, t]) => `<div class="cifra"><b>${n}</b><span>${t}</span></div>`;
     if (d.clase === 'vestuario') {
-      // Cuánto hay en cada situación especial (columnas ISA, III CAT, BAJO RECIBO… si el Excel las trae)
+      // Una cifra por columna del Excel, con su título
       const enColumna = (u) => d.activos.reduce((s, a) => s + (a.reparto[u] || 0), 0);
-      const especiales = d.unidades.filter((u) => /BAJO RECIBO|III CAT|ISA|GUARDIA/.test(normal(u)))
-        .map((u) => [miles(enColumna(u)), 'en ' + u]);
       $('resumen').innerHTML = [
-        [d.activos.length, 'artículos distintos'],
-        [miles(total), 'unidades en total'],
-        [d.unidades.length, 'unidades / destinos'],
-        ...especiales
+        [d.activos.length, 'artículos'],
+        [miles(d.activos.reduce((s, a) => s + a.cargo, 0)), 'CARGO'],
+        ...d.unidades.map((u) => [miles(enColumna(u)), esc(u)])
       ].map(cifra).join('');
       return;
     }
@@ -485,18 +491,18 @@
     const unidad = $('filtroUnidad').value;
     const palabras = normal($('busqueda').value).split(/\s+/).filter(Boolean);
     const lista = filtrados();
-    const suma = lista.reduce((s, a) => s + cantidad(a, unidad), 0);
+    const suma = lista.reduce((s, a) => s + cantidadVista(a, unidad), 0);
     $('contador').textContent = lista.length
-      ? `${lista.length} resultado${lista.length === 1 ? '' : 's'} · ${miles(suma)} unidades${unidad ? ' a cargo de ' + unidad : ''}`
+      ? `${lista.length} resultado${lista.length === 1 ? '' : 's'} · ${esVestuario() ? `${unidad || 'CARGO'}: ${miles(suma)}` : `${miles(suma)} unidades${unidad ? ' a cargo de ' + unidad : ''}`}`
       : 'No hay material con esos filtros.';
     $('lista').innerHTML = lista.map((a) => {
       const reparto = Object.entries(a.reparto)
-        .map(([u, n]) => `<span class="etiqueta ${u === unidad ? 'marcada' : ''}">${esc(u)}: <b>${miles(n)}</b></span>`).join('');
+        .map(([u, n]) => `<span class="etiqueta ${u === unidad ? 'marcada' : ''}">${esc(u)}: <b>${miles(n)}</b>${partesDe(a, u) ? ` <small>${esc(partesDe(a, u))}</small>` : ''}</span>`).join('');
       const rev = a.revista ? `${REVISTA[a.revista].punto} ${REVISTA[a.revista].texto} · ` : '';
-      const aviso = a.diferencia ? `<div class="alerta-txt">⚠ El cargo dice ${miles(a.cargo)} y lo distribuido suma ${miles(a.total)}</div>` : '';
+      const aviso = a.diferencia ? `<div class="alerta-txt">⚠ ${textoDiferencia(a)}</div>` : '';
       return `<button class="item ${a.revista || ''}" data-fila="${a.fila}">
         <div><div class="tipo">${rev}${etiquetaCat(a)}</div><div class="nombre">${resaltar(a.nombre, palabras)}</div></div>
-        <div class="total"><b>${miles(cantidad(a, unidad))}</b><small>${unidad ? 'en ' + esc(unidad) : 'en total'}</small></div>
+        <div class="total"><b>${miles(cantidadVista(a, unidad))}</b><small>${esVestuario() ? esc(unidad || 'CARGO') : unidad ? 'en ' + esc(unidad) : 'en total'}</small></div>
         <div class="reparto">${reparto || '<span class="nota">Sin distribución</span>'}</div>
         ${aviso}
         ${a.nota ? `<div class="nota-txt">📝 ${resaltar(a.nota, palabras)}</div>` : ''}
@@ -511,7 +517,7 @@
     const barras = estado.datos.unidades.filter((u) => a.reparto[u]).map((u) => `
       <div class="barra-unidad"><span>${esc(u)}</span>
         <div class="fondo-barra"><div class="relleno" style="width:${(a.reparto[u] / max) * 100}%"></div></div>
-        <span class="num">${miles(a.reparto[u])}</span></div>`).join('');
+        <span class="num">${miles(a.reparto[u])}</span></div>${partesDe(a, u) ? `<div class="nota">${esc(u)}: ${esc(partesDe(a, u))}</div>` : ''}`).join('');
     // Movimientos OAL que nombran este material (por la palabra más distintiva)
     const mov = estado.datos.movimientos;
     const iNom = mov.titulos.findIndex((t) => normal(t) === 'NOMENCLATURA');
@@ -521,8 +527,9 @@
       <div class="tipo">${etiquetaCat(a)}</div>
       <h2>${esc(a.nombre)}</h2>
       <dl class="datos-ficha">
-        <dt>Total distribuido</dt><dd><b>${miles(a.total)}</b></dd>
-        <dt>Cargo</dt><dd>${miles(a.cargo)}${a.diferencia ? ` <span class="alerta-txt">(diferencia ${miles(a.diferencia)})</span>` : ''}</dd>
+        ${esVestuario() ? `<dt>CARGO</dt><dd><b>${miles(a.cargo)}</b></dd><dt>${SUMA_UNIDADES}</dt><dd>${miles(a.total)}${a.diferencia ? `<div class="alerta-txt">${textoDiferencia(a)}</div>` : ''}</dd>`
+    : `<dt>Total distribuido</dt><dd><b>${miles(a.total)}</b></dd>
+        <dt>Cargo</dt><dd>${miles(a.cargo)}${a.diferencia ? ` <span class="alerta-txt">(diferencia ${miles(a.diferencia)})</span>` : ''}</dd>`}
         ${a.nota ? `<dt>Observación</dt><dd class="nota-txt">📝 ${esc(a.nota)}</dd>` : ''}
         ${estado.datos.clase === 'vestuario' ? '' : `<dt>CIMAGE</dt><dd>${esc(a.cimage) || '—'}</dd>
         <dt>Revista</dt><dd>${a.revista ? REVISTA[a.revista].punto + ' ' + REVISTA[a.revista].texto : 'Sin marca en el Excel'}</dd>`}
@@ -549,7 +556,7 @@
       return `<button class="unidad ${suyos.length ? '' : 'vacia'}" data-unidad="${esc(u)}">
         ${grupo ? `<div class="grupo">${esc(grupo)}</div>` : ''}
         <h3>${esc(u)}</h3>
-        <div class="nota">${suyos.length} clases de material · ${miles(total)} unidades</div>
+        <div class="nota">${esVestuario() ? `${suyos.length} artículos · ${miles(total)} en total` : `${suyos.length} clases de material · ${miles(total)} unidades`}</div>
         ${lineas}
       </button>`;
     }).join('');
@@ -581,10 +588,10 @@
     }
     const conDiferencia = d.activos.filter((a) => a.diferencia);
     if (conDiferencia.length) {
-      bloques.push(`<div class="bloque-alerta grave"><h3>⚠️ Cargo distinto a lo distribuido (${conDiferencia.length})</h3>
+      bloques.push(`<div class="bloque-alerta grave"><h3>⚠️ ${esVestuario() ? 'CARGO distinto a la suma de las unidades' : 'Cargo distinto a lo distribuido'} (${conDiferencia.length})</h3>
         <p>La columna CARGO no coincide con la suma de las unidades. Revisar en el Excel.</p>
-        ${tablaHTML({ titulos: ['N°', 'Nomenclatura', 'Cargo', 'Distribuido', 'Diferencia'],
-          filas: conDiferencia.map((a) => [a.n, a.nombre, miles(a.cargo), miles(a.total), miles(a.diferencia)]) }, ['CARGO', 'DISTRIBUIDO', 'DIFERENCIA'])}</div>`);
+        ${tablaHTML({ titulos: esVestuario() ? ['N.°', 'NOMENCLATURA', 'CARGO', SUMA_UNIDADES, 'Diferencia'] : ['N°', 'Nomenclatura', 'Cargo', 'Distribuido', 'Diferencia'],
+          filas: conDiferencia.map((a) => [a.n, a.nombre, miles(a.cargo), miles(a.total), miles(a.diferencia)]) }, ['CARGO', 'DISTRIBUIDO', 'SUMA', 'DIFERENCIA'])}</div>`);
     }
     const sinReparto = d.activos.filter((a) => !a.total);
     if (sinReparto.length) {

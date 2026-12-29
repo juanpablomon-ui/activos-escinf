@@ -67,13 +67,17 @@
     let hayDiferencia = false;
     for (let c = rango.s.c; c <= rango.e.c; c++) if (normal((celda(fila, c) || {}).v).startsWith('DIFERENCIA')) hayDiferencia = true;
     let enUnidades = false;
+    // Una unidad puede ocupar varias columnas (DIC2026: ALM GRAL en tres, marcadas I, II y II en la fila de abajo)
+    const bajoTitulo = (c) => (col.nombre != null && !limpiar((celda(fila + 1, col.nombre) || {}).v) ? limpiar((celda(fila + 1, c) || {}).v) : '');
+    const mismaUnidad = (c) => unidades.length && ((hoja['!merges'] || []).some((x) => x.s.r <= fila && fila <= x.e.r && x.s.c <= unidades[unidades.length - 1].col && c <= x.e.c) || bajoTitulo(c));
     for (let c = rango.s.c; c <= rango.e.c; c++) {
       const titulo = limpiar((celda(fila, c) || {}).v);
       const n = normal(titulo);
       if (/OBSERV|NOTA|COMENTARIO/.test(n)) { notas.push(c); continue; }
+      if (!n && enUnidades && mismaUnidad(c)) { unidades[unidades.length - 1].cols.push(c); continue; }
       if (!n) { if (enUnidades) notas.push(c); continue; }
       if (/^IGUAL AL CARGO|^TOTAL/.test(n)) continue; // columna de control del Excel, no es unidad
-      if (enUnidades) { unidades.push({ col: c, nombre: titulo }); continue; }
+      if (enUnidades) { unidades.push({ col: c, cols: [c], nombre: titulo }); continue; }
       if (n === 'N°' || n === 'Nº' || n === 'N.°' || n === 'NO' || n === 'N') col.n = c;
       else if (n === 'CIMAGE') col.cimage = c;
       else if (n.startsWith('TIPO')) col.tipo = c;
@@ -112,9 +116,13 @@
       if (!nombre) continue;
       const reparto = {};
       let suma = 0;
+      const partes = {}; // de qué columna sale, en las unidades que ocupan varias
       for (const u of unidades) {
-        const cant = numero((celda(f, u.col) || {}).v);
+        const cant = u.cols.reduce((s, c) => s + numero((celda(f, c) || {}).v), 0);
         if (cant) { reparto[u.nombre] = cant; suma += cant; }
+        if (cant && u.cols.length > 1) {
+          partes[u.nombre] = u.cols.map((c) => [`${bajoTitulo(c)} (columna ${XLSX.utils.encode_col(c)})`.trim(), numero((celda(f, c) || {}).v)]).filter((x) => x[1]);
+        }
       }
       let tipo = limpiar((celda(f, col.tipo) || {}).v);
       if (clase === 'vestuario') tipo = 'VESTUARIO Y EQUIPO';
@@ -138,6 +146,7 @@
         cargo,
         diferencia: suma - cargo,
         reparto,
+        ...(Object.keys(partes).length ? { partes } : {}),
         revista,
         nota,
         fila: f + 1
