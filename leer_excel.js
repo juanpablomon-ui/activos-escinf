@@ -116,12 +116,20 @@
       if (!nombre) continue;
       const reparto = {};
       let suma = 0;
-      const partes = {}; // de qué columna sale, en las unidades que ocupan varias
+      const partes = {}; // cuánto hay de cada categoría, en las unidades que ocupan varias
       for (const u of unidades) {
         const cant = u.cols.reduce((s, c) => s + numero((celda(f, c) || {}).v), 0);
         if (cant) { reparto[u.nombre] = cant; suma += cant; }
         if (cant && u.cols.length > 1) {
-          partes[u.nombre] = u.cols.map((c) => [`${bajoTitulo(c)} (columna ${XLSX.utils.encode_col(c)})`.trim(), numero((celda(f, c) || {}).v)]).filter((x) => x[1]);
+          // I y II son la categoría del material (1ra y 2da); las columnas de la misma categoría se suman
+          const porCategoria = {};
+          for (const c of u.cols) {
+            const t = bajoTitulo(c);
+            const nombreCat = { I: '1ra categoría (I)', II: '2da categoría (II)' }[t] || t || 'columna ' + XLSX.utils.encode_col(c);
+            const n = numero((celda(f, c) || {}).v);
+            if (n) porCategoria[nombreCat] = (porCategoria[nombreCat] || 0) + n;
+          }
+          partes[u.nombre] = Object.entries(porCategoria);
         }
       }
       let tipo = limpiar((celda(f, col.tipo) || {}).v);
